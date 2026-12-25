@@ -1,0 +1,36 @@
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+config/*.local.*
+*.pem
+*.key
+
+# Dependencies & Caches
+node_modules/
+.pnpm-store/
+.npm/
+cache/
+temp/
+*.tsbuildinfo
+
+# Build Outputs
+.next/
+dist/
+build/
+out/
+
+# Database, Uploads, Logs & Backups
+database/
+uploads/
+logs/
+backups/
+*.log
+*.sqlite
+*.db
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

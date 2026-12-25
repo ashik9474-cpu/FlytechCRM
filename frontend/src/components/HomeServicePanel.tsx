@@ -12,17 +12,23 @@ import {
   Search,
   ArrowRight,
   PlaneTakeoff,
+  X,
 } from "lucide-react";
 import {
   ATTESTATION_CATEGORIES,
   DOMESTIC_AIRPORTS,
-  FLIGHT_LISTINGS,
   INTERNATIONAL_AIRPORTS,
   OTB_COUNTRIES,
   STAMPING_CATEGORIES,
   VISA_COUNTRIES,
 } from "@/lib/mock-data";
+import {
+  AIRPORT_MAP,
+  FLIGHT_INVENTORY,
+  getDestinationStats,
+} from "@/lib/flight-inventory";
 import { formatDateShort, formatINR } from "@/lib/format";
+import { AirlineLogo } from "./AirlineLogo";
 import { useBookingDrawer } from "./BookingDrawer";
 
 type TabId =
@@ -35,7 +41,11 @@ type TabId =
   | "attestation"
   | "stamping";
 
-const TABS: { id: TabId; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+const TABS: {
+  id: TabId;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
   { id: "international", label: "Flights-International", icon: PlaneTakeoff },
   { id: "domestic", label: "Flights-Domestic", icon: Plane },
   { id: "departures", label: "Departures", icon: Clock },
@@ -53,42 +63,54 @@ export function HomeServicePanel() {
 
   const q = query.trim().toLowerCase();
 
-  const filteredIntl = useMemo(
-    () =>
-      INTERNATIONAL_AIRPORTS.filter(
-        (a) =>
-          !q ||
-          a.code.toLowerCase().includes(q) ||
-          a.city.toLowerCase().includes(q) ||
-          a.country.toLowerCase().includes(q)
-      ),
-    [q]
-  );
+  // Compute live flight counts & starting fares from FLIGHT_INVENTORY (never hardcoded)
+  const intlCards = useMemo(() => {
+    return INTERNATIONAL_AIRPORTS.filter(
+      (a) =>
+        !q ||
+        a.code.toLowerCase().includes(q) ||
+        a.city.toLowerCase().includes(q) ||
+        a.country.toLowerCase().includes(q)
+    ).map((a) => ({
+      ...a,
+      meta: AIRPORT_MAP[a.code],
+      stats: getDestinationStats(a.code, "international"),
+    }));
+  }, [q]);
 
-  const filteredDomestic = useMemo(
-    () =>
-      DOMESTIC_AIRPORTS.filter(
-        (a) =>
-          !q ||
-          a.code.toLowerCase().includes(q) ||
-          a.city.toLowerCase().includes(q)
-      ),
-    [q]
+  const domesticCards = useMemo(() => {
+    return DOMESTIC_AIRPORTS.filter(
+      (a) =>
+        !q ||
+        a.code.toLowerCase().includes(q) ||
+        a.city.toLowerCase().includes(q)
+    ).map((a) => ({
+      ...a,
+      meta: AIRPORT_MAP[a.code],
+      stats: getDestinationStats(a.code, "domestic"),
+    }));
+  }, [q]);
+
+  const departuresAll = useMemo(
+    () => FLIGHT_INVENTORY.filter((f) => f.category === "international"),
+    []
   );
 
   const filteredDepartures = useMemo(
     () =>
-      FLIGHT_LISTINGS.filter(
-        (f) =>
-          f.category === "international" &&
-          (!q ||
+      departuresAll
+        .filter(
+          (f) =>
+            !q ||
             f.originCode.toLowerCase().includes(q) ||
             f.destinationCode.toLowerCase().includes(q) ||
             f.originCity.toLowerCase().includes(q) ||
             f.destinationCity.toLowerCase().includes(q) ||
-            f.airline.toLowerCase().includes(q))
-      ),
-    [q]
+            f.airline.toLowerCase().includes(q) ||
+            f.flightNumber.toLowerCase().includes(q)
+        )
+        .slice(0, 18),
+    [departuresAll, q]
   );
 
   const filteredVisas = useMemo(
@@ -99,13 +121,13 @@ export function HomeServicePanel() {
   const totalCountText = (() => {
     switch (activeTab) {
       case "international":
-        return `${filteredIntl.length} of ${INTERNATIONAL_AIRPORTS.length} options`;
+        return `${intlCards.length} of ${INTERNATIONAL_AIRPORTS.length} destinations`;
       case "domestic":
-        return `${filteredDomestic.length} of ${DOMESTIC_AIRPORTS.length} options`;
+        return `${domesticCards.length} of ${DOMESTIC_AIRPORTS.length} hubs`;
       case "departures":
-        return `${filteredDepartures.length} of ${FLIGHT_LISTINGS.filter((f) => f.category === "international").length} options`;
+        return `${filteredDepartures.length} shown · ${departuresAll.length} total flights`;
       case "visa":
-        return `${filteredVisas.length} of ${VISA_COUNTRIES.length} options`;
+        return `${filteredVisas.length} of ${VISA_COUNTRIES.length} countries`;
       case "otb":
         return `${OTB_COUNTRIES.length} countries`;
       case "attestation":
@@ -113,15 +135,25 @@ export function HomeServicePanel() {
       case "stamping":
         return `${STAMPING_CATEGORIES.length} options`;
       case "umrah":
-        return `4 services`;
+        return `4 pilgrimage services`;
     }
   })();
 
+  const showFilterBar =
+    activeTab === "international" ||
+    activeTab === "domestic" ||
+    activeTab === "departures" ||
+    activeTab === "visa";
+
   return (
-    <section className="max-w-7xl mx-auto px-4 -mt-12 relative z-10">
-      <div className="bg-white rounded-2xl shadow-lg border border-slate-200 p-4 md:p-5">
-        {/* 8-Tab Selector */}
-        <div className="flex flex-wrap gap-2 pb-4 border-b border-slate-100">
+    <section className="max-w-7xl mx-auto px-3 sm:px-4 -mt-10 relative z-10">
+      <div className="bg-white rounded-2xl shadow-[0_12px_32px_-12px_rgba(7,26,48,0.18)] border border-slate-200 p-3.5 sm:p-5">
+        {/* Horizontal-Scrollable 8-Tab Selector */}
+        <div
+          className="flex items-center gap-1.5 pb-3.5 border-b border-slate-100 overflow-x-auto no-scrollbar"
+          role="tablist"
+          aria-label="Flytech Travel Services"
+        >
           {TABS.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -129,14 +161,16 @@ export function HomeServicePanel() {
               <button
                 key={tab.id}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 onClick={() => {
                   setActiveTab(tab.id);
                   setQuery("");
                 }}
-                className={`font-heading inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-[13px] font-semibold transition-colors ${
+                className={`relative font-heading inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-[13px] font-semibold transition-all duration-200 whitespace-nowrap shrink-0 cursor-pointer ${
                   active
                     ? "bg-[#0B66A8] text-white shadow-sm"
-                    : "bg-[#F1F5F9] text-[#475569] hover:bg-[#E2E8F0] hover:text-[#0F172A]"
+                    : "bg-slate-100 text-slate-600 hover:bg-slate-200/80 hover:text-[#081B33]"
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -146,21 +180,34 @@ export function HomeServicePanel() {
           })}
         </div>
 
-        {/* Filter Bar + Match Count */}
-        {(activeTab === "international" ||
-          activeTab === "domestic" ||
-          activeTab === "departures" ||
-          activeTab === "visa") && (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3.5">
+        {/* Instant Filter Bar */}
+        {showFilterBar && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 py-3.5">
             <div className="relative flex-1 max-w-md">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Filter by city, airport code, or country..."
-                className="w-full rounded-full border border-slate-300 pl-9 pr-4 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
+                placeholder={
+                  activeTab === "departures"
+                    ? "Filter by origin, destination, airline, or flight no..."
+                    : activeTab === "visa"
+                    ? "Filter visa countries..."
+                    : "Filter by city, airport code, or country..."
+                }
+                className="w-full rounded-full border border-slate-300 bg-slate-50/60 focus:bg-white pl-9 pr-8 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#0284C7] transition-colors"
               />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery("")}
+                  aria-label="Clear filter"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
             <div className="text-xs text-slate-500 font-medium tabular-nums">
               {totalCountText}
@@ -168,130 +215,220 @@ export function HomeServicePanel() {
           </div>
         )}
 
-        {/* Tab Bodies */}
-        <div className="pt-2">
-          {activeTab === "international" && (
-            filteredIntl.length === 0 ? (
-              <div className="py-8 text-center text-sm text-slate-500 border border-dashed border-slate-300 rounded-lg">
-                No international airports match &ldquo;{query}&rdquo;. Clear the filter to view all 24 destinations.
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-                {filteredIntl.map((airport) => (
-                  <div
-                    key={airport.code}
-                    className="border border-slate-200 rounded-xl p-3.5 hover:border-[#0284C7] transition-colors bg-white flex flex-col justify-between gap-3"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="text-[11px] uppercase tracking-wider text-slate-500 font-medium">
-                          {airport.city}
-                        </div>
-                        <div className="mt-1 inline-block px-2.5 py-0.5 rounded bg-[#E0F2FE] text-[#0B66A8] font-heading font-bold text-lg">
-                          {airport.code}
-                        </div>
-                      </div>
-                      <PlaneTakeoff className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" />
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-slate-500 truncate">{airport.country}</span>
-                      <Link
-                        href={`/flights/international/${airport.code}`}
-                        className="px-3 py-1 rounded bg-[#0B66A8] hover:bg-[#09548b] text-white text-xs font-semibold shrink-0"
-                      >
-                        GO
-                      </Link>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )
-          )}
-
-          {activeTab === "domestic" && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
-              {filteredDomestic.map((airport) => (
-                <div
-                  key={airport.code}
-                  className="border border-slate-200 rounded-xl p-3.5 hover:border-[#0284C7] transition-colors bg-white flex flex-col justify-between gap-3"
+        {/* Tab Bodies with smooth fade transition */}
+        <div key={activeTab} className="pt-1.5 animate-fade-in">
+          {activeTab === "international" &&
+            (intlCards.length === 0 ? (
+              <div className="py-10 text-center space-y-2 border border-dashed border-slate-300 rounded-xl bg-slate-50/50">
+                <p className="text-sm font-medium text-slate-700">
+                  No destinations match &ldquo;{query}&rdquo;
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setQuery("")}
+                  className="text-xs font-semibold text-[#0B66A8] hover:underline"
                 >
-                  <div>
-                    <div className="text-[11px] uppercase tracking-wider text-slate-500 font-medium">
-                      {airport.city}
-                    </div>
-                    <div className="mt-1 inline-block px-2.5 py-0.5 rounded bg-[#E0F2FE] text-[#0B66A8] font-heading font-bold text-lg">
-                      {airport.code}
-                    </div>
-                  </div>
-                  <Link
-                    href={`/flights/domestic/${airport.code}`}
-                    className="w-full text-center px-3 py-1.5 rounded bg-[#0B66A8] hover:bg-[#09548b] text-white text-xs font-semibold"
-                  >
-                    GO
-                  </Link>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {activeTab === "departures" && (
-            filteredDepartures.length === 0 ? (
-              <div className="py-8 text-center text-sm text-slate-500 border border-dashed border-slate-300 rounded-lg">
-                No departures match &ldquo;{query}&rdquo;. Try searching COK, CCJ, DXB, or DMM.
+                  Reset search filter
+                </button>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                {filteredDepartures.map((f) => {
-                  const d = formatDateShort(f.travelDate);
+              <div className="grid grid-cols-1 xs:grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                {intlCards.map((a) => {
+                  const hasFlights = a.stats.totalFlights > 0;
                   return (
-                    <div
-                      key={f.id}
-                      className="border border-slate-200 rounded-xl p-3.5 bg-white grid grid-cols-[1fr_1px_1fr] gap-3 items-center"
+                    <Link
+                      key={a.code}
+                      href={`/flights/international/${a.code}`}
+                      className="card-lift group border border-slate-200 rounded-xl overflow-hidden bg-white flex flex-col justify-between hover:border-[#0284C7]"
                     >
-                      <div className="space-y-1">
-                        <div className="text-xs font-semibold text-[#081B33]">{f.airline}</div>
-                        <div className="text-[11px] text-slate-500 uppercase">
-                          {d.month} {d.day}
+                      {/* Compact visual header strip */}
+                      <div
+                        className={`h-14 bg-gradient-to-r ${
+                          a.meta?.accent ?? "from-[#081B33] to-[#0B66A8]"
+                        } px-3.5 flex items-center justify-between text-white`}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[10px] uppercase tracking-wider text-sky-100/90 font-medium truncate">
+                            {a.country}
+                          </div>
+                          <div className="font-heading font-bold text-sm leading-tight truncate">
+                            {a.city}
+                          </div>
                         </div>
-                        <div className="text-sm font-bold text-[#0F172A]">
-                          {f.originCode} – {f.destinationCode}
-                        </div>
-                        <div className="text-[10px] text-slate-500">
-                          DEP({f.depTime}) · ARR({f.arrTime})
-                        </div>
+                        <span className="px-2 py-0.5 rounded bg-white/15 border border-white/25 font-heading font-extrabold text-sm tracking-wide shrink-0">
+                          {a.code}
+                        </span>
                       </div>
-                      <div className="w-px h-full bg-slate-200" />
-                      <div className="text-right space-y-1">
-                        <div className="text-[10px] text-slate-500">
-                          {f.checkinBaggage} - {f.cabinBaggage}
+
+                      {/* Dynamic availability & starting fare */}
+                      <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          {hasFlights ? (
+                            <>
+                              <div className="text-xs font-bold text-[#0F172A] tabular-nums">
+                                From {formatINR(a.stats.startingFare!)}
+                              </div>
+                              <div className="text-[11px] text-emerald-700 font-medium tabular-nums">
+                                {a.stats.totalFlights} {a.stats.totalFlights === 1 ? "flight" : "flights"} · {a.stats.originCount} {a.stats.originCount === 1 ? "hub" : "hubs"}
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <div className="text-xs font-semibold text-slate-500">
+                                On Request
+                              </div>
+                              <div className="text-[11px] text-slate-400">
+                                0 series fares
+                              </div>
+                            </>
+                          )}
                         </div>
-                        <div className="text-base font-bold text-[#0F172A] tabular-nums">
-                          {f.fareINR ? formatINR(f.fareINR) : "SPECIAL"}
-                        </div>
-                        <div className="text-[11px] text-emerald-700 font-medium">
-                          {f.seatsAvailable} available
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            openDrawer({
-                              type: "FLIGHT",
-                              title: `${f.originCode} → ${f.destinationCode} (${f.airline})`,
-                              subtitle: `${f.travelDate} · ${f.depTime}–${f.arrTime}`,
-                              priceLabel: f.fareINR ? formatINR(f.fareINR) : "SPECIAL",
-                              referenceId: f.id,
-                            })
-                          }
-                          className="mt-1 px-3 py-1 rounded bg-[#0B66A8] hover:bg-[#09548b] text-white text-xs font-semibold"
-                        >
-                          Book Now
-                        </button>
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0B66A8] group-hover:bg-[#0284C7] text-white text-[11px] font-semibold shrink-0 transition-colors">
+                          View
+                          <ArrowRight className="w-3 h-3" />
+                        </span>
                       </div>
-                    </div>
+                    </Link>
                   );
                 })}
               </div>
-            )
+            ))}
+
+          {activeTab === "domestic" &&
+            (domesticCards.length === 0 ? (
+              <div className="py-10 text-center text-sm text-slate-500 border border-dashed border-slate-300 rounded-xl">
+                No domestic hubs match &ldquo;{query}&rdquo;.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+                {domesticCards.map((a) => (
+                  <Link
+                    key={a.code}
+                    href={`/flights/domestic/${a.code}`}
+                    className="card-lift group border border-slate-200 rounded-xl overflow-hidden bg-white hover:border-[#0284C7] flex flex-col justify-between"
+                  >
+                    <div
+                      className={`h-14 bg-gradient-to-r ${
+                        a.meta?.accent ?? "from-[#0B2C52] to-[#0284C7]"
+                      } px-3 flex items-center justify-between text-white`}
+                    >
+                      <div className="font-heading font-bold text-sm truncate">{a.city}</div>
+                      <span className="px-2 py-0.5 rounded bg-white/15 border border-white/25 font-heading font-extrabold text-sm">
+                        {a.code}
+                      </span>
+                    </div>
+                    <div className="p-3 flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-bold text-[#0F172A] tabular-nums">
+                          {a.stats.startingFare ? `From ${formatINR(a.stats.startingFare)}` : "On Request"}
+                        </div>
+                        <div className="text-[11px] text-emerald-700 font-medium">
+                          {a.stats.totalFlights} available
+                        </div>
+                      </div>
+                      <span className="px-2.5 py-1 rounded bg-[#0B66A8] text-white text-[11px] font-semibold">
+                        GO
+                      </span>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            ))}
+
+          {activeTab === "departures" && (
+            <div className="space-y-3">
+              {filteredDepartures.length === 0 ? (
+                <div className="py-10 text-center text-sm text-slate-500 border border-dashed border-slate-300 rounded-xl">
+                  No departures match &ldquo;{query}&rdquo;. Try SHJ, DXB, CCJ, or Air Arabia.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {filteredDepartures.map((f) => {
+                    const d = formatDateShort(f.travelDate);
+                    const soldOut = f.seatsAvailable === 0;
+                    return (
+                      <div
+                        key={f.id}
+                        className={`border rounded-xl p-3.5 bg-white grid grid-cols-[1fr_1px_auto] gap-3 items-center transition-colors ${
+                          soldOut
+                            ? "border-slate-200 opacity-75"
+                            : "border-slate-200 hover:border-[#0284C7]"
+                        }`}
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex items-center gap-2">
+                            <AirlineLogo code={f.airlineCode} name={f.airline} size="sm" />
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-[#081B33] truncate">
+                                {f.airline}
+                              </div>
+                              <div className="text-[10px] text-slate-400">
+                                {f.flightNumber} · {d.month} {d.day}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="text-sm font-bold text-[#0F172A]">
+                            {f.originCode} → {f.destinationCode}
+                          </div>
+                          <div className="text-[10px] text-slate-500">
+                            {f.depTime} – {f.arrTime} · {f.duration}
+                          </div>
+                        </div>
+                        <div className="w-px h-full bg-slate-200" />
+                        <div className="text-right space-y-1 min-w-[92px]">
+                          <div className="text-[10px] text-slate-500">
+                            {f.checkinBaggage} + {f.cabinBaggage}
+                          </div>
+                          <div className="text-base font-bold text-[#0F172A] tabular-nums">
+                            {formatINR(f.fareINR)}
+                          </div>
+                          <div
+                            className={`text-[10px] font-semibold ${
+                              soldOut
+                                ? "text-slate-400"
+                                : f.seatsAvailable <= 2
+                                ? "text-amber-700"
+                                : "text-emerald-700"
+                            }`}
+                          >
+                            {soldOut ? "Sold Out" : `${f.seatsAvailable} seats left`}
+                          </div>
+                          <button
+                            type="button"
+                            disabled={soldOut}
+                            onClick={() =>
+                              openDrawer({
+                                type: "FLIGHT",
+                                title: `${f.originCode} → ${f.destinationCode} (${f.airline} ${f.flightNumber})`,
+                                subtitle: `${f.travelDate} · ${f.depTime}–${f.arrTime} · ${f.checkinBaggage}/${f.cabinBaggage}`,
+                                priceLabel: formatINR(f.fareINR),
+                                referenceId: f.id,
+                              })
+                            }
+                            className={`mt-0.5 px-3 py-1 rounded text-xs font-semibold transition-colors ${
+                              soldOut
+                                ? "bg-slate-200 text-slate-500 cursor-not-allowed"
+                                : "bg-[#0B66A8] hover:bg-[#0284C7] text-white cursor-pointer"
+                            }`}
+                          >
+                            {soldOut ? "Waitlist" : "Book Now"}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              <div className="flex justify-center pt-2">
+                <Link
+                  href="/departures"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-[#0B66A8] text-[#0B66A8] hover:bg-[#E0F2FE]/50 text-xs font-semibold transition-colors"
+                >
+                  Open Full Departure Board &amp; Advanced Filters
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            </div>
           )}
 
           {activeTab === "umrah" && (
@@ -305,7 +442,7 @@ export function HomeServicePanel() {
                 <Link
                   key={item.title}
                   href={item.href}
-                  className="border border-slate-200 rounded-xl p-4 hover:border-[#0284C7] hover:bg-sky-50/30 transition-colors flex flex-col justify-between gap-2"
+                  className="card-lift border border-slate-200 rounded-xl p-4 hover:border-[#0284C7] hover:bg-sky-50/30 transition-colors flex flex-col justify-between gap-2"
                 >
                   <div>
                     <div className="font-heading font-semibold text-sm text-[#081B33]">{item.title}</div>
@@ -325,10 +462,10 @@ export function HomeServicePanel() {
                 <Link
                   key={v.slug}
                   href={`/visa/${v.slug}`}
-                  className="border border-slate-200 rounded-lg p-2.5 text-center hover:border-[#0284C7] hover:bg-sky-50/40 transition-colors"
+                  className="card-lift border border-slate-200 rounded-lg p-2.5 text-center hover:border-[#0284C7] hover:bg-sky-50/40 transition-colors"
                 >
                   <div className="text-xs font-semibold text-[#0F172A] truncate">{v.country}</div>
-                  <div className="text-[11px] text-[#0B66A8] font-medium mt-0.5 tabular-nums">
+                  <div className="text-[11px] text-[#0B66A8] font-bold mt-0.5 tabular-nums">
                     {formatINR(v.costINR)}
                   </div>
                 </Link>
@@ -342,10 +479,10 @@ export function HomeServicePanel() {
                 <Link
                   key={c.slug}
                   href={`/services/otb/${c.slug}`}
-                  className="border border-slate-200 rounded-xl p-4 text-center hover:border-[#0284C7] transition-colors"
+                  className="card-lift border border-slate-200 rounded-xl p-4 text-center hover:border-[#0284C7] transition-colors"
                 >
                   <div className="font-heading font-semibold text-sm text-[#081B33]">{c.label}</div>
-                  <div className="text-xs text-[#0B66A8] mt-1 font-medium">Details →</div>
+                  <div className="text-xs text-[#0B66A8] mt-1 font-medium">View Rates →</div>
                 </Link>
               ))}
             </div>
@@ -357,10 +494,10 @@ export function HomeServicePanel() {
                 <Link
                   key={c.slug}
                   href={`/services/attestation/${c.slug}`}
-                  className="border border-slate-200 rounded-xl p-3 text-center hover:border-[#0284C7] transition-colors"
+                  className="card-lift border border-slate-200 rounded-xl p-3 text-center hover:border-[#0284C7] transition-colors"
                 >
                   <div className="font-heading font-semibold text-xs text-[#081B33]">{c.label}</div>
-                  <div className="text-[11px] text-[#0B66A8] mt-1 font-medium">Details →</div>
+                  <div className="text-[11px] text-[#0B66A8] mt-1 font-medium">Rates →</div>
                 </Link>
               ))}
             </div>
@@ -372,10 +509,10 @@ export function HomeServicePanel() {
                 <Link
                   key={c.slug}
                   href={`/services/stamping/${c.slug}`}
-                  className="border border-slate-200 rounded-xl p-4 hover:border-[#0284C7] transition-colors flex items-center justify-between"
+                  className="card-lift border border-slate-200 rounded-xl p-4 hover:border-[#0284C7] transition-colors flex items-center justify-between"
                 >
                   <span className="font-heading font-semibold text-sm text-[#081B33]">{c.label}</span>
-                  <span className="text-xs text-[#0B66A8] font-medium">Details →</span>
+                  <span className="text-xs text-[#0B66A8] font-medium">View Rates →</span>
                 </Link>
               ))}
             </div>
